@@ -1,7 +1,4 @@
 import datetime as dt
-import json
-import threading
-from pathlib import Path
 
 import streamlit as st
 
@@ -24,37 +21,10 @@ ACTIVITIES = [
     "中文斯奈山一日游",
 ]
 TIP_PER_DAY = 8  # 司导小费：每人每天 8 欧
-TOP_N = 5  # 默认展开显示的常用活动个数
-DEFAULT_TOP = ACTIVITIES[:5]  # 还没有点击统计时，优先显示这几个
+DEFAULT_TOP = ACTIVITIES[:5]  # 没有自选时，默认显示的常用活动
 # ======================================================
 
 CHOICES = ["忽略不用加入群公告", "包含", "不包含"]
-COUNT_FILE = Path(__file__).with_name("usage_counts.json")
-
-
-@st.cache_resource
-def _count_lock():
-    return threading.Lock()
-
-
-def load_counts() -> dict:
-    try:
-        return json.loads(COUNT_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def record_click(name: str):
-    """活动被选成“包含”或“不包含”时，点击次数 +1。"""
-    if st.session_state.get(f"choice_{name}") == CHOICES[0]:
-        return
-    with _count_lock():
-        counts = load_counts()
-        counts[name] = counts.get(name, 0) + 1
-        try:
-            COUNT_FILE.write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass
 
 
 def fmt_date(d: dt.date) -> str:
@@ -106,14 +76,14 @@ if st.session_state.custom:
         st.session_state.custom = keep
         st.rerun()
 
-# 每次打开页面时排一次序：点击最多的 TOP_N 个直接显示，其余折叠
-if "top" not in st.session_state:
-    counts = load_counts()
-    ranked = sorted(ACTIVITIES, key=lambda a: (-counts.get(a, 0),
-                                               a not in DEFAULT_TOP,
-                                               ACTIVITIES.index(a)))
-    st.session_state.top = ranked[:TOP_N]
-top = st.session_state.top
+# 常用活动：自己选，保存在网址里（把网址加入书签，下次打开还在）
+url_fav = [a for a in st.query_params.get_all("fav") if a in ACTIVITIES]
+with st.expander("⚙️ 设置常用活动"):
+    top = st.multiselect("选出常用活动，它们会直接显示，其余折叠",
+                         ACTIVITIES, default=url_fav or DEFAULT_TOP, key="fav")
+    st.caption("选好后，把浏览器地址栏里的网址加入书签（或发给同事），下次打开就是这组常用活动。")
+if top != (url_fav or DEFAULT_TOP):
+    st.query_params["fav"] = top
 rest = [a for a in ACTIVITIES if a not in top]
 
 included, excluded = [], []
@@ -121,8 +91,7 @@ included, excluded = [], []
 
 def activity_box(name: str):
     with st.container(border=True):
-        choice = st.radio(f"**{name}**", CHOICES, horizontal=True, key=f"choice_{name}",
-                          on_change=record_click, args=(name,))
+        choice = st.radio(f"**{name}**", CHOICES, horizontal=True, key=f"choice_{name}")
         if choice == "包含":
             a, b = st.columns(2)
             everyone = a.checkbox("全员参加", value=True, key=f"all_{name}")
@@ -136,7 +105,7 @@ def activity_box(name: str):
             excluded.append(name)
 
 
-st.caption(f"⭐ 最常用的 {len(top)} 个活动")
+st.caption(f"⭐ 常用活动（{len(top)} 个）")
 for name in top + st.session_state.custom:
     activity_box(name)
 
