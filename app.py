@@ -51,7 +51,8 @@ days = c2.number_input("几日游", min_value=1, value=(end - start).days + 1, s
 
 # ---------- 3. 上下团地址 ----------
 st.header("3. 上下团地址")
-address = st.text_input("上下团地址", placeholder="例如：雷克雅未克 XX 酒店门口")
+pickup = st.text_input("上团地址", placeholder="例如：雷克雅未克 XX 酒店门口")
+dropoff = st.text_input("下团地址", placeholder="例如：凯夫拉维克机场")
 
 # ---------- 4. 活动 ----------
 st.header("4. 活动参与情况")
@@ -100,7 +101,8 @@ excluded_lines = [f"1.司导小费共计{tip}欧/每人"] + [
 ]
 
 text = f"""{fmt_date(start)}-{fmt_date(end)}冰岛{int(days)}日游
-上下团地址🏨：{address}
+上团地址🏨：{pickup}
+下团地址🏨：{dropoff}
 费用包含✅：
 {chr(10).join(included_lines)}
 费用不含❌：
@@ -121,8 +123,10 @@ text = f"""{fmt_date(start)}-{fmt_date(end)}冰岛{int(days)}日游
 祝您旅途愉快，玩得开心！🇮🇸✨"""
 
 st.header("5. 群公告")
-if not address.strip():
-    st.warning("还没填上下团地址")
+if not pickup.strip():
+    st.warning("还没填上团地址")
+if not dropoff.strip():
+    st.warning("还没填下团地址")
 if not included:
     st.warning("还没有勾选任何“包含”的活动")
 st.caption("点右上角的复制按钮，直接粘贴到微信群")
