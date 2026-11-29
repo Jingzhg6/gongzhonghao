@@ -85,7 +85,7 @@ for name in activities:
             a, b = st.columns(2)
             everyone = a.checkbox("全员参加", value=True, key=f"all_{name}")
             if everyone:
-                included.append(name)
+                included.append(f"{name}*{int(people)}")
             else:
                 n = b.number_input("几人参加", min_value=1, max_value=int(people),
                                    value=1, step=1, key=f"n_{name}")
@@ -96,7 +96,7 @@ for name in activities:
 # ---------- 5. 生成公告 ----------
 tip = int(days) * TIP_PER_DAY
 included_lines = [f"{k}.{item}" for k, item in enumerate(included, start=1)]
-excluded_lines = [f"1.司导小费共计{tip}欧/每人"] + [
+excluded_lines = [f"1.司导小费共计{int(days)}天*{TIP_PER_DAY}欧={tip}欧/人"] + [
     f"{k}.{item}" for k, item in enumerate(excluded, start=2)
 ]
 
