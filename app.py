@@ -1,0 +1,129 @@
+import datetime as dt
+
+import streamlit as st
+
+st.set_page_config(page_title="冰岛群公告生成器", page_icon="🇮🇸")
+
+# ============ 常用活动名单：直接在这里增删改 ============
+ACTIVITIES = [
+    "蓝冰洞探险加超级吉普车体验",
+    "飞机残骸往返接驳车",
+    "蓝湖温泉舒适性（含接驳）",
+    "雷市出海观鲸（含接驳）",
+    "雷市出海观鲸（不含接驳）",
+    "雷市出发小巴极光",
+    "机场大巴接机",
+    "机场大巴送机",
+    "专车接机",
+    "专车送机",
+    "天空温泉（含雷市往返接驳）",
+    "英文斯奈山一日游",
+    "中文斯奈山一日游",
+]
+TIP_PER_DAY = 8  # 司导小费：每人每天 8 欧
+# ======================================================
+
+CHOICES = ["忽略不用加入群公告", "包含", "不包含"]
+
+
+def fmt_date(d: dt.date) -> str:
+    return f"{d.month}月{d.day}日"
+
+
+st.title("🇮🇸 冰岛群公告生成器")
+
+# ---------- 1. 上下团日期 ----------
+st.header("1. 上下团日期")
+today = dt.date.today()
+picked = st.date_input("请选择上团日期和下团日期（在日历上先点上团日，再点下团日）",
+                       value=(today, today))
+if isinstance(picked, (tuple, list)):
+    start = picked[0] if len(picked) > 0 else today
+    end = picked[1] if len(picked) > 1 else start
+else:
+    start = end = picked
+
+# ---------- 2. 人数、天数 ----------
+st.header("2. 人数和天数")
+c1, c2 = st.columns(2)
+people = c1.number_input("几人", min_value=1, value=2, step=1)
+days = c2.number_input("几日游", min_value=1, value=(end - start).days + 1, step=1)
+
+# ---------- 3. 上下团地址 ----------
+st.header("3. 上下团地址")
+address = st.text_input("上下团地址", placeholder="例如：雷克雅未克 XX 酒店门口")
+
+# ---------- 4. 活动 ----------
+st.header("4. 活动参与情况")
+if "custom" not in st.session_state:
+    st.session_state.custom = []
+
+with st.form("add_activity", clear_on_submit=True, border=False):
+    f1, f2 = st.columns([4, 1], vertical_alignment="bottom")
+    new_item = f1.text_input("名单里没有的活动，自己填（可以一直加）",
+                             placeholder="输入活动名称后点“添加”或按回车")
+    if f2.form_submit_button("➕ 添加", use_container_width=True):
+        new_item = new_item.strip()
+        if new_item and new_item not in ACTIVITIES and new_item not in st.session_state.custom:
+            st.session_state.custom.append(new_item)
+
+if st.session_state.custom:
+    keep = st.multiselect("已添加的自填活动（点 × 可删除）",
+                          st.session_state.custom, default=st.session_state.custom)
+    if keep != st.session_state.custom:
+        st.session_state.custom = keep
+        st.rerun()
+
+activities = ACTIVITIES + st.session_state.custom
+
+included, excluded = [], []
+for name in activities:
+    with st.container(border=True):
+        choice = st.radio(f"**{name}**", CHOICES, horizontal=True, key=f"choice_{name}")
+        if choice == "包含":
+            a, b = st.columns(2)
+            everyone = a.checkbox("全员参加", value=True, key=f"all_{name}")
+            if everyone:
+                included.append(name)
+            else:
+                n = b.number_input("几人参加", min_value=1, max_value=int(people),
+                                   value=1, step=1, key=f"n_{name}")
+                included.append(f"{name}*{n}")
+        elif choice == "不包含":
+            excluded.append(name)
+
+# ---------- 5. 生成公告 ----------
+tip = int(days) * TIP_PER_DAY
+included_lines = [f"{k}.{item}" for k, item in enumerate(included, start=1)]
+excluded_lines = [f"1.司导小费共计{tip}欧/每人"] + [
+    f"{k}.{item}" for k, item in enumerate(excluded, start=2)
+]
+
+text = f"""{fmt_date(start)}-{fmt_date(end)}冰岛{int(days)}日游
+上下团地址🏨：{address}
+费用包含✅：
+{chr(10).join(included_lines)}
+费用不含❌：
+{chr(10).join(excluded_lines)}
+❗️【注意】❗️：
+为确保旅程顺利开展，现就以下事项进行重要提醒，请务必仔细阅读并配合执行：
+1️⃣、每日行程以司导通知的集合时间为准，为了确保后续行程正常进行，请准时在司导指定地点集合。司导每日工作时间10h，个人原因迟到且导致司机工作超时者，需支付超时服务费100欧/小时。
+2️⃣、每日退房时，请务必确认已归还房卡。若房卡未退还或遗失，将依据酒店相关规定进行相应赔偿。每日出发前检查随身物品、行李，避免遗漏，请自觉维护景点环境。下车请带好贵重物品和身份证件，酒店离店时带好所有物品，游览过程中注意好个人财务和人身安全。
+3️⃣、冰岛酒店体量小，房源比较紧张，订房的时候只能尽量满足您的房型需求，实际房型酒店将视具体情况安排，无法百分百匹配。
+4️⃣、蓝冰洞探险活动需要穿高帮护脚踝的鞋子，如不符合规定需要现场另外付钱租鞋（大概10欧）
+5️⃣⚠️如酒店入住涉及到冰岛政府统一收取的city tax(城市税)，请大家把付款小票拍照发到群内，出行后全一起给大家报销。
+——————————————
+📍温馨提示
+🕖群内管家在线时间：冰岛时间09:00–19:00。
+💬非在线时间如需帮助，请直接在群内留言，看到后会尽快回复。
+📞如遇紧急情况，请直接致电+354 788 3690，会有冰岛当地同事及时协助。
+
+祝您旅途愉快，玩得开心！🇮🇸✨"""
+
+st.header("5. 群公告")
+if not address.strip():
+    st.warning("还没填上下团地址")
+if not included:
+    st.warning("还没有勾选任何“包含”的活动")
+st.caption("点右上角的复制按钮，直接粘贴到微信群")
+st.code(text, language=None, wrap_lines=True)
