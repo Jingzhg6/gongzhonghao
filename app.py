@@ -1,4 +1,7 @@
 import datetime as dt
+import json
+import threading
+from pathlib import Path
 
 import streamlit as st
 
@@ -21,9 +24,37 @@ ACTIVITIES = [
     "中文斯奈山一日游",
 ]
 TIP_PER_DAY = 8  # 司导小费：每人每天 8 欧
+TOP_N = 5  # 默认展开显示的常用活动个数
+DEFAULT_TOP = ACTIVITIES[:5]  # 还没有点击统计时，优先显示这几个
 # ======================================================
 
-CHOICES = ["不用加入群公告", "包含", "不包含"]
+CHOICES = ["忽略不用加入群公告", "包含", "不包含"]
+COUNT_FILE = Path(__file__).with_name("usage_counts.json")
+
+
+@st.cache_resource
+def _count_lock():
+    return threading.Lock()
+
+
+def load_counts() -> dict:
+    try:
+        return json.loads(COUNT_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def record_click(name: str):
+    """活动被选成“包含”或“不包含”时，点击次数 +1。"""
+    if st.session_state.get(f"choice_{name}") == CHOICES[0]:
+        return
+    with _count_lock():
+        counts = load_counts()
+        counts[name] = counts.get(name, 0) + 1
+        try:
+            COUNT_FILE.write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
 
 
 def fmt_date(d: dt.date) -> str:
@@ -35,7 +66,7 @@ st.title("🇮🇸 冰岛群公告生成器")
 # ---------- 1. 上下团日期 ----------
 st.header("1. 上下团日期")
 today = dt.date.today()
-picked = st.date_input("请选择上下团日期（在日历上先点上团日，再点下团日）",
+picked = st.date_input("请选择上团日期和下团日期（在日历上先点上团日，再点下团日）",
                        value=(today, today))
 if isinstance(picked, (tuple, list)):
     start = picked[0] if len(picked) > 0 else today
@@ -46,8 +77,8 @@ else:
 # ---------- 2. 人数、天数 ----------
 st.header("2. 人数和天数")
 c1, c2 = st.columns(2)
-people = c1.number_input("人数", min_value=1, value=2, step=1)
-days = c2.number_input("天数", min_value=1, value=(end - start).days + 1, step=1)
+people = c1.number_input("几人", min_value=1, value=2, step=1)
+days = c2.number_input("几日游", min_value=1, value=(end - start).days + 1, step=1)
 
 # ---------- 3. 上下团地址 ----------
 st.header("3. 上下团地址")
@@ -61,7 +92,7 @@ if "custom" not in st.session_state:
 
 with st.form("add_activity", clear_on_submit=True, border=False):
     f1, f2 = st.columns([4, 1], vertical_alignment="bottom")
-    new_item = f1.text_input("其他活动",
+    new_item = f1.text_input("名单里没有的活动，自己填（可以一直加）",
                              placeholder="输入活动名称后点“添加”或按回车")
     if f2.form_submit_button("➕ 添加", use_container_width=True):
         new_item = new_item.strip()
@@ -75,12 +106,23 @@ if st.session_state.custom:
         st.session_state.custom = keep
         st.rerun()
 
-activities = ACTIVITIES + st.session_state.custom
+# 每次打开页面时排一次序：点击最多的 TOP_N 个直接显示，其余折叠
+if "top" not in st.session_state:
+    counts = load_counts()
+    ranked = sorted(ACTIVITIES, key=lambda a: (-counts.get(a, 0),
+                                               a not in DEFAULT_TOP,
+                                               ACTIVITIES.index(a)))
+    st.session_state.top = ranked[:TOP_N]
+top = st.session_state.top
+rest = [a for a in ACTIVITIES if a not in top]
 
 included, excluded = [], []
-for name in activities:
+
+
+def activity_box(name: str):
     with st.container(border=True):
-        choice = st.radio(f"**{name}**", CHOICES, horizontal=True, key=f"choice_{name}")
+        choice = st.radio(f"**{name}**", CHOICES, horizontal=True, key=f"choice_{name}",
+                          on_change=record_click, args=(name,))
         if choice == "包含":
             a, b = st.columns(2)
             everyone = a.checkbox("全员参加", value=True, key=f"all_{name}")
@@ -92,6 +134,16 @@ for name in activities:
                 included.append(f"{name}*{n}")
         elif choice == "不包含":
             excluded.append(name)
+
+
+st.caption(f"⭐ 最常用的 {len(top)} 个活动")
+for name in top + st.session_state.custom:
+    activity_box(name)
+
+if rest:
+    with st.expander(f"更多活动（{len(rest)} 个，点击展开）"):
+        for name in rest:
+            activity_box(name)
 
 # ---------- 5. 生成公告 ----------
 tip = int(days) * TIP_PER_DAY
